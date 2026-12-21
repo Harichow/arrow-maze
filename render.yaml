@@ -1,0 +1,11 @@
+services:
+  - type: web
+    name: arrow-maze-server
+    runtime: node
+    plan: free
+    buildCommand: npm ci
+    startCommand: npm run start --workspace server
+    healthCheckPath: /health
+    envVars:
+      - key: CLIENT_ORIGIN
+        sync: false
