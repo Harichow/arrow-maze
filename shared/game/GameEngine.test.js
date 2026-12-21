@@ -89,7 +89,22 @@ test('seeded maze generation is repeatable, non-intersecting, and solvable at ev
     const second = generateMaze({ difficulty, seed: 70921 });
     assert.deepEqual(first, second);
     assert.equal(first.arrows.length, DIFFICULTIES[difficulty].count);
+    assert.ok(['classic', 'soft', 'bright'].includes(first.dotStyle));
     assert.equal(validateMaze(first.arrows, first.boardSize).valid, true);
     assert.equal(first.solution.length, first.arrows.length);
   }
+});
+
+test('hard puzzles use longer paths, stay solvable at larger sizes, and vary dot appearance from the seed', () => {
+  const styles = new Set();
+  for (const seed of [1, 2, 3, 42, 70921, 918277]) {
+    const maze = generateMaze({ difficulty: 'hard', seed });
+    assert.equal(maze.arrows.length, DIFFICULTIES.hard.count);
+    assert.equal(maze.boardSize, 43);
+    assert.ok(maze.arrows.every((arrow) => arrow.points.length - 1 >= 18));
+    assert.equal(validateMaze(maze.arrows, maze.boardSize).valid, true);
+    assert.equal(new Set(maze.arrows.flatMap((arrow) => arrow.points.map(({ x, y }) => `${x},${y}`))).size, 43 * 43);
+    styles.add(maze.dotStyle);
+  }
+  assert.equal(styles.size, 3);
 });

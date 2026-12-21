@@ -1,11 +1,12 @@
 import { getExitRay, segmentsIntersect, validateMaze } from './GameEngine.js';
 
 export const DIFFICULTIES = Object.freeze({
-  hard: { count: 14, minSteps: 3, maxSteps: 6, boardSize: 15 },
-  'very hard': { count: 18, minSteps: 4, maxSteps: 7, boardSize: 17 },
-  expert: { count: 20, minSteps: 4, maxSteps: 8, boardSize: 19 },
-  insane: { count: 22, minSteps: 5, maxSteps: 9, boardSize: 21 },
+  easy: { count: 18, minSteps: 5, maxSteps: 9, boardSize: 21 },
+  medium: { count: 32, minSteps: 8, maxSteps: 14, boardSize: 31 },
+  hard: { count: 75, minSteps: 18, maxSteps: 46, boardSize: 43 },
 });
+
+const DOT_STYLES = Object.freeze(['classic', 'soft', 'bright']);
 
 function createRandom(seed) {
   let value = seed >>> 0;
@@ -18,22 +19,8 @@ function createRandom(seed) {
   };
 }
 
-function intersectsExisting(points, arrows) {
-  for (let candidateIndex = 0; candidateIndex < points.length - 1; candidateIndex += 1) {
-    const a = points[candidateIndex];
-    const b = points[candidateIndex + 1];
-    for (const arrow of arrows) {
-      for (let index = 0; index < arrow.points.length - 1; index += 1) {
-        if (segmentsIntersect(a, b, arrow.points[index], arrow.points[index + 1])) return true;
-      }
-    }
-  }
-  return false;
-}
-
 function pathHasBlocker(points, arrows, boardSize) {
-  const arrow = { id: 'candidate', points };
-  const [rayStart, rayEnd] = getExitRay(arrow, boardSize);
+  const [rayStart, rayEnd] = getExitRay({ points }, boardSize);
   return arrows.some((other) => other.points.some((point, index) => index < other.points.length - 1 &&
     segmentsIntersect(rayStart, rayEnd, point, other.points[index + 1])));
 }
@@ -75,17 +62,71 @@ function makeCandidate(random, boardSize, minSteps, maxSteps) {
 
 function buildAttempt(random, profile, maxCandidateTries) {
   const arrows = [];
+  const occupied = new Set();
   let candidateTries = 0;
   while (arrows.length < profile.count && candidateTries < maxCandidateTries) {
     candidateTries += 1;
     const points = makeCandidate(random, profile.boardSize, profile.minSteps, profile.maxSteps);
-    if (!points || intersectsExisting(points, arrows) || pathHasBlocker(points, arrows, profile.boardSize)) continue;
+    if (!points || points.some(({ x, y }) => occupied.has(`${x},${y}`)) || pathHasBlocker(points, arrows, profile.boardSize)) continue;
     arrows.push({ id: `arrow-${arrows.length + 1}`, points, status: 'active' });
+    for (const point of points) occupied.add(`${point.x},${point.y}`);
   }
   return arrows.length === profile.count ? arrows : null;
 }
 
-export function generateMaze({ difficulty = 'expert', seed = Math.floor(Math.random() * 0x100000000) } = {}) {
+function buildDenseHardAttempt(random, profile) {
+  const arrows = [];
+  const last = profile.boardSize - 1;
+  const bands = Array.from({ length: Math.floor(profile.boardSize / 2) }, (_, index) => index);
+  bands.sort(() => random() - 0.5);
+  const bentBands = new Set(bands.slice(0, 11));
+
+  const add = (points) => arrows.push({ id: `arrow-${arrows.length + 1}`, points, status: 'active' });
+  const straightRow = (y) => {
+    const split = 19 + Math.floor(random() * 4);
+    const left = Array.from({ length: split + 1 }, (_, x) => ({ x, y }));
+    const right = Array.from({ length: last - split }, (_, index) => ({ x: split + 1 + index, y }));
+    if (random() < 0.5) {
+      add(left.reverse());
+      add(right.reverse());
+    } else {
+      add(right);
+      add(left);
+    }
+  };
+
+  for (let band = 0; band < Math.floor(profile.boardSize / 2); band += 1) {
+    const topY = band * 2;
+    const bottomY = topY + 1;
+    if (!bentBands.has(band)) {
+      straightRow(topY);
+      straightRow(bottomY);
+      continue;
+    }
+
+    const firstSplit = 19 + Math.floor(random() * 4);
+    const secondSplit = 19 + Math.floor(random() * 4);
+    if (random() < 0.5) {
+      add(Array.from({ length: firstSplit }, (_, x) => ({ x, y: topY })).reverse());
+      add([
+        ...Array.from({ length: last - firstSplit + 1 }, (_, index) => ({ x: firstSplit + index, y: topY })),
+        ...Array.from({ length: last - secondSplit }, (_, index) => ({ x: last - index, y: bottomY })),
+      ]);
+      add(Array.from({ length: secondSplit + 1 }, (_, x) => ({ x, y: bottomY })).reverse());
+    } else {
+      add(Array.from({ length: last - firstSplit + 1 }, (_, index) => ({ x: firstSplit + index, y: topY })));
+      add([
+        ...Array.from({ length: firstSplit }, (_, index) => ({ x: firstSplit - index - 1, y: topY })),
+        ...Array.from({ length: secondSplit + 1 }, (_, x) => ({ x, y: bottomY })),
+      ]);
+      add(Array.from({ length: last - secondSplit }, (_, index) => ({ x: secondSplit + 1 + index, y: bottomY })));
+    }
+  }
+  straightRow(last);
+  return arrows.length === profile.count ? arrows : null;
+}
+
+export function generateMaze({ difficulty = 'hard', seed = Math.floor(Math.random() * 0x100000000) } = {}) {
   const normalizedDifficulty = difficulty.toLowerCase();
   const profile = DIFFICULTIES[normalizedDifficulty];
   if (!profile) throw new Error(`Unknown difficulty: ${difficulty}`);
@@ -93,13 +134,16 @@ export function generateMaze({ difficulty = 'expert', seed = Math.floor(Math.ran
 
   const random = createRandom(seed);
   for (let attempt = 0; attempt < 80; attempt += 1) {
-    const arrows = buildAttempt(random, profile, 4500);
+    const arrows = normalizedDifficulty === 'hard'
+      ? buildDenseHardAttempt(random, profile)
+      : buildAttempt(random, profile, 4500);
     if (!arrows) continue;
     const validation = validateMaze(arrows, profile.boardSize);
     if (validation.valid) {
       return {
         seed: seed >>> 0,
         difficulty: normalizedDifficulty,
+        dotStyle: DOT_STYLES[(seed >>> 0) % DOT_STYLES.length],
         boardSize: profile.boardSize,
         arrows,
         solution: validation.solution,

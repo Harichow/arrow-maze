@@ -44,8 +44,19 @@ function createRateLimiter({ limit = 12, windowMs = 10_000 } = {}) {
   };
 }
 
+function publishMatchStats() {
+  for (const snapshot of roomManager.getLiveMatchStats()) {
+    io.to(snapshot.socketId).emit('match:stats', {
+      matchId: snapshot.matchId,
+      own: snapshot.own,
+      opponent: snapshot.opponent,
+    });
+  }
+}
+
 io.on('connection', (socket) => {
   const allowRoomAction = createRateLimiter();
+  const allowMove = createRateLimiter({ limit: 40, windowMs: 10_000 });
   const rejectRateLimited = (ack) => {
     if (allowRoomAction()) return false;
     ack?.({ ok: false, error: { code: 'RATE_LIMITED', message: 'Please wait a moment before trying again.' } });
@@ -73,6 +84,73 @@ io.on('connection', (socket) => {
       await socket.join(room.code);
       ack({ ok: true, room, role: 'guest' });
       io.to(room.code).emit('room:update', room);
+    } catch (error) {
+      ack(ackFailure(error));
+    }
+  });
+
+  socket.on('room:start-request', (acknowledge) => {
+    const ack = typeof acknowledge === 'function' ? acknowledge : () => {};
+    if (rejectRateLimited(ack)) return;
+    try {
+      const room = roomManager.requestStart(socket.id);
+      ack({ ok: true, room });
+      io.to(room.code).emit('room:update', room);
+    } catch (error) {
+      ack(ackFailure(error));
+    }
+  });
+
+  socket.on('room:set-difficulty', (payload, acknowledge) => {
+    const ack = typeof acknowledge === 'function' ? acknowledge : () => {};
+    if (rejectRateLimited(ack)) return;
+    try {
+      const room = roomManager.setDifficulty(socket.id, payload?.difficulty);
+      ack({ ok: true, room });
+      io.to(room.code).emit('room:update', room);
+    } catch (error) {
+      ack(ackFailure(error));
+    }
+  });
+
+  socket.on('room:rematch', (acknowledge) => {
+    const ack = typeof acknowledge === 'function' ? acknowledge : () => {};
+    if (rejectRateLimited(ack)) return;
+    try {
+      const room = roomManager.prepareRematch(socket.id);
+      ack({ ok: true, room });
+      io.to(room.code).emit('room:update', room);
+    } catch (error) {
+      ack(ackFailure(error));
+    }
+  });
+
+  socket.on('room:start', (acknowledge) => {
+    const ack = typeof acknowledge === 'function' ? acknowledge : () => {};
+    if (rejectRateLimited(ack)) return;
+    try {
+      const { room, match } = roomManager.authorizeStart(socket.id);
+      ack({ ok: true, matchId: match.matchId });
+      io.to(room.code).emit('room:update', room);
+      io.to(room.code).emit('match:start', match);
+    } catch (error) {
+      ack(ackFailure(error));
+    }
+  });
+
+  socket.on('match:move', (payload, acknowledge) => {
+    const ack = typeof acknowledge === 'function' ? acknowledge : () => {};
+    if (!allowMove()) {
+      ack({ ok: false, error: { code: 'RATE_LIMITED', message: 'Moves are arriving too quickly. Try again in a moment.' } });
+      return;
+    }
+    try {
+      const { result, finished } = roomManager.submitMove(socket.id, payload);
+      ack({ ok: true, result });
+      publishMatchStats();
+      for (const [playerSocketId, playerResult] of finished) {
+        io.to(playerSocketId).emit('match:finished', playerResult);
+      }
     } catch (error) {
       ack(ackFailure(error));
     }
@@ -110,6 +188,9 @@ const expirationTimer = setInterval(() => {
 }, Math.min(60_000, Math.max(1_000, Math.floor(ROOM_TTL_MS / 4))));
 expirationTimer.unref();
 
+const statsTimer = setInterval(publishMatchStats, 1_000);
+statsTimer.unref();
+
 httpServer.listen(PORT, () => {
   console.log(`Arrow Maze server listening on http://localhost:${PORT}`);
 });
@@ -117,6 +198,7 @@ httpServer.listen(PORT, () => {
 for (const signal of ['SIGINT', 'SIGTERM']) {
   process.on(signal, () => {
     clearInterval(expirationTimer);
+    clearInterval(statsTimer);
     io.close(() => httpServer.close(() => process.exit(0)));
   });
 }

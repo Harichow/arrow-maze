@@ -67,9 +67,15 @@ Starts the Node.js room server only. Use this when the frontend is already runni
 1. Open the app in one browser window and choose **Create Room**. Enter a temporary username and choose **Create private room**.
 2. Copy the seven character room code shown in the waiting room.
 3. Open the app in a second browser session (for example, a private window), choose **Join Room**, enter a different username and the code, and choose **Join room**.
-4. Both waiting rooms should show the host and guest. The guest leaving frees the room slot; the host leaving or the room timing out closes the room.
+4. Both waiting rooms should show the host and guest. The guest chooses **Request Start**; the host sees the guest is ready and chooses **Start Match**.
+5. After the shared countdown, both boards show the same maze. Selecting an arrow is checked by the server; blocked arrows cost a heart, and the opponent's progress, lives, and timer update without showing their board.
+6. The guest leaving before the host starts cancels the pending request. The host leaving or the room timing out closes the room.
 
-The server limits each room to two connected players, validates room codes and duplicate usernames, and sends public room status only. Gameplay start authorization and match synchronization are not implemented yet.
+Solo Play uses the **Hard** puzzle profile (75 long arrows covering every point on a 43 by 43 grid). Many routes bend between rows. Hard mode hides the dot layer for the packed arrow look. Medium and hard boards show **−**, **+**, and **Reset** zoom controls; the board viewport can scroll when zoomed in.
+
+For private matches, the host chooses **Easy** (18 arrows, 21 by 21 grid), **Medium** (32 arrows, 31 by 31 grid), or **Hard** (75 long arrows covering every point on a 43 by 43 grid) in the room lobby. The server generates and validates a seeded puzzle at the selected difficulty. The first player to clear every arrow wins; the other player receives a time out result. Losing all three hearts also ends the match. The result screen shows both players' final stats and provides **Play Again** and **Return Home** actions.
+
+The server limits each room to two connected players and validates room codes and duplicate usernames. The guest can request a start; only the host can authorize it. After authorization, the server creates one validated seeded maze and sends both players the same maze and countdown. The server also validates each player's moves and sends opponent statistics without sending the opponent's maze state.
 
 ## Run the checks
 
@@ -89,7 +95,7 @@ This creates the optimized frontend build under `client/dist/`. Successful outpu
 
 ## Deployment preparation
 
-The deployment files are ready, but a live deployment needs a GitHub repository and access to Vercel and Render. This version only includes the room lobby; the host-authorized start flow and actual multiplayer match are still planned, so treat a deployment now as a preview of the work so far.
+The deployment files are ready, but a live deployment needs a GitHub repository and access to Vercel and Render. The current preview includes solo play, three room difficulty choices, host-authorized match launch, server-validated moves, live opponent statistics, winner detection, timeout results, and rematch flow. Production deployment still needs to be configured with your GitHub, Vercel, and Render accounts.
 
 ### Publish the source repository
 
@@ -145,8 +151,8 @@ arrow-maze/
 1. **Visual game:** responsive dark screen, dotted SVG board, arrow paths, controls, hearts, and progress display.
 2. **Puzzle engine:** geometric move validation, seeded solvable maze generation, move animation, hearts, and engine tests.
 3. **Private rooms:** Express/Socket.IO server, room creation and joining, two player limit, lobby updates, and disconnect/expiry handling.
-4. **Start request:** guest requests a start; the host authorizes it; server generates and shares one maze and synchronized countdown.
-5. **Multiplayer gameplay:** server validates moves and sends live opponent statistics without revealing the opponent's maze.
+4. **Start request:** guest requests a start; the host authorizes it; server generates and shares one validated maze and synchronized countdown. Complete.
+5. **Multiplayer gameplay:** server validates moves and sends live opponent statistics without revealing the opponent's maze. Complete.
 6. **Results and reliability:** authoritative winner detection, rematch, reconnection behavior, mobile checks, and production deployment.
 
 Vercel and Render are possible hosting targets after local multiplayer behavior is complete. MongoDB Atlas remains optional until persistence is added.
