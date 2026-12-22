@@ -3,7 +3,7 @@ import { getExitRay, segmentsIntersect, validateMaze } from './GameEngine.js';
 export const DIFFICULTIES = Object.freeze({
   easy: { count: 18, minSteps: 5, maxSteps: 9, boardSize: 21 },
   medium: { count: 32, minSteps: 8, maxSteps: 14, boardSize: 31 },
-  hard: { count: 75, minSteps: 18, maxSteps: 46, boardSize: 43 },
+  hard: { count: 75, minSteps: 12, maxSteps: 22, boardSize: 43 },
 });
 
 const DOT_STYLES = Object.freeze(['classic', 'soft', 'bright']);
@@ -74,55 +74,136 @@ function buildAttempt(random, profile, maxCandidateTries) {
   return arrows.length === profile.count ? arrows : null;
 }
 
-function buildDenseHardAttempt(random, profile) {
-  const arrows = [];
-  const last = profile.boardSize - 1;
-  const bands = Array.from({ length: Math.floor(profile.boardSize / 2) }, (_, index) => index);
-  bands.sort(() => random() - 0.5);
-  const bentBands = new Set(bands.slice(0, 11));
-
-  const add = (points) => arrows.push({ id: `arrow-${arrows.length + 1}`, points, status: 'active' });
-  const straightRow = (y) => {
-    const split = 19 + Math.floor(random() * 4);
-    const left = Array.from({ length: split + 1 }, (_, x) => ({ x, y }));
-    const right = Array.from({ length: last - split }, (_, index) => ({ x: split + 1 + index, y }));
-    if (random() < 0.5) {
-      add(left.reverse());
-      add(right.reverse());
-    } else {
-      add(right);
-      add(left);
+function buildHardAttempt(random, profile) {
+  const makeRegions = () => {
+    const regions = [{ x: 1, y: 1, width: profile.boardSize - 2, height: profile.boardSize - 2 }];
+    const minimumRegionArea = 14;
+    while (regions.length < profile.count) {
+      const options = regions.flatMap((region, index) => {
+        const splits = [];
+        if (region.width >= 6) {
+          for (let cut = 3; cut <= region.width - 3; cut += 1) {
+            if (cut * region.height >= minimumRegionArea && (region.width - cut) * region.height >= minimumRegionArea) {
+              splits.push({ index, axis: 'x', cut, area: region.width * region.height });
+            }
+          }
+        }
+        if (region.height >= 6) {
+          for (let cut = 3; cut <= region.height - 3; cut += 1) {
+            if (cut * region.width >= minimumRegionArea && (region.height - cut) * region.width >= minimumRegionArea) {
+              splits.push({ index, axis: 'y', cut, area: region.width * region.height });
+            }
+          }
+        }
+        return splits;
+      }).sort((first, second) => second.area - first.area);
+      if (!options.length) return null;
+      const largestArea = options[0].area;
+      const nearLargest = options.filter((option) => option.area >= largestArea * 0.68);
+      const selected = nearLargest[Math.floor(random() * nearLargest.length)];
+      const region = regions[selected.index];
+      const first = selected.axis === 'x'
+        ? { ...region, width: selected.cut }
+        : { ...region, height: selected.cut };
+      const second = selected.axis === 'x'
+        ? { ...region, x: region.x + selected.cut, width: region.width - selected.cut }
+        : { ...region, y: region.y + selected.cut, height: region.height - selected.cut };
+      regions.splice(selected.index, 1, first, second);
     }
+    return regions.sort(() => random() - 0.5);
+  };
+  const makeLocalPath = (region) => {
+    const center = (profile.boardSize - 1) / 2;
+    const horizontal = region.width >= 4 && region.height >= 4
+      ? random() < 0.5
+      : region.height >= 4;
+    const dx = region.x + region.width / 2 - center;
+    const dy = region.y + region.height / 2 - center;
+    const sign = horizontal ? Math.sign(dx) || (random() < 0.5 ? -1 : 1) : Math.sign(dy) || (random() < 0.5 ? -1 : 1);
+    const directions = [{ x: 1, y: 0 }, { x: -1, y: 0 }, { x: 0, y: 1 }, { x: 0, y: -1 }];
+    const capacity = region.width * region.height;
+    const maxSteps = capacity - 2;
+    const isUnvisitedConnected = (blocked) => {
+      const cells = new Set();
+      for (let y = region.y; y < region.y + region.height; y += 1) {
+        for (let x = region.x; x < region.x + region.width; x += 1) {
+          const key = `${x},${y}`;
+          if (!blocked.has(key)) cells.add(key);
+        }
+      }
+      if (cells.size < 2) return true;
+      const firstKey = cells.values().next().value;
+      const [firstX, firstY] = firstKey.split(',').map(Number);
+      const pending = [{ x: firstX, y: firstY }];
+      cells.delete(firstKey);
+      while (pending.length) {
+        const current = pending.pop();
+        for (const delta of directions) {
+          const key = `${current.x + delta.x},${current.y + delta.y}`;
+          if (cells.delete(key)) {
+            pending.push({ x: current.x + delta.x, y: current.y + delta.y });
+          }
+        }
+      }
+      return cells.size === 0;
+    };
+    for (let attempt = 0; attempt < 1400; attempt += 1) {
+      // Vary route lengths inside each region while keeping enough occupancy
+      // for a dense board. Small split regions stay fully packed so they do
+      // not turn into tiny detached arrows.
+      const target = capacity <= 10
+        ? maxSteps
+        : Math.max(14, Math.floor(capacity * (0.82 + random() * 0.16)) - 1);
+      const start = { x: region.x + Math.floor(random() * region.width), y: region.y + Math.floor(random() * region.height) };
+      const points = [start];
+      const visited = new Set([`${start.x},${start.y}`]);
+      let prior = null;
+      let turns = 0;
+      let failed = false;
+      for (let step = 0; step < target; step += 1) {
+        let choices = directions.filter((direction) => {
+          if (prior && direction.x === -prior.x && direction.y === -prior.y) return false;
+          const next = { x: points.at(-1).x + direction.x, y: points.at(-1).y + direction.y };
+          if (next.x < region.x || next.y < region.y || next.x >= region.x + region.width || next.y >= region.y + region.height || visited.has(`${next.x},${next.y}`)) return false;
+          const trial = new Set(visited);
+          trial.add(`${next.x},${next.y}`);
+          return isUnvisitedConnected(trial);
+        });
+        if (step === target - 1) {
+          choices = choices.filter((direction) => {
+            if (horizontal) return direction.x === sign && (sign > 0
+              ? points.at(-1).x + 1 === region.x + region.width - 1
+              : points.at(-1).x - 1 === region.x);
+            return direction.y === sign && (sign > 0
+              ? points.at(-1).y + 1 === region.y + region.height - 1
+              : points.at(-1).y - 1 === region.y);
+          });
+        }
+        if (!choices.length) { failed = true; break; }
+        const turnChoices = choices.filter((direction) => prior && (direction.x !== prior.x || direction.y !== prior.y));
+        const options = turnChoices.length && random() < 0.64 ? turnChoices : choices;
+        const direction = options[Math.floor(random() * options.length)];
+        if (prior && (direction.x !== prior.x || direction.y !== prior.y)) turns += 1;
+        const next = { x: points.at(-1).x + direction.x, y: points.at(-1).y + direction.y };
+        points.push(next);
+        visited.add(`${next.x},${next.y}`);
+        prior = direction;
+      }
+      if (!failed && turns >= 2) return points;
+    }
+    return null;
   };
 
-  for (let band = 0; band < Math.floor(profile.boardSize / 2); band += 1) {
-    const topY = band * 2;
-    const bottomY = topY + 1;
-    if (!bentBands.has(band)) {
-      straightRow(topY);
-      straightRow(bottomY);
-      continue;
-    }
-
-    const firstSplit = 19 + Math.floor(random() * 4);
-    const secondSplit = 19 + Math.floor(random() * 4);
-    if (random() < 0.5) {
-      add(Array.from({ length: firstSplit }, (_, x) => ({ x, y: topY })).reverse());
-      add([
-        ...Array.from({ length: last - firstSplit + 1 }, (_, index) => ({ x: firstSplit + index, y: topY })),
-        ...Array.from({ length: last - secondSplit }, (_, index) => ({ x: last - index, y: bottomY })),
-      ]);
-      add(Array.from({ length: secondSplit + 1 }, (_, x) => ({ x, y: bottomY })).reverse());
-    } else {
-      add(Array.from({ length: last - firstSplit + 1 }, (_, index) => ({ x: firstSplit + index, y: topY })));
-      add([
-        ...Array.from({ length: firstSplit }, (_, index) => ({ x: firstSplit - index - 1, y: topY })),
-        ...Array.from({ length: secondSplit + 1 }, (_, x) => ({ x, y: bottomY })),
-      ]);
-      add(Array.from({ length: last - secondSplit }, (_, index) => ({ x: secondSplit + 1 + index, y: bottomY })));
-    }
+  // Each dense regional route exits toward its nearest board edge. Dependencies
+  // point outward, preserving a clear, verifiable order for the solver.
+  const regions = makeRegions();
+  if (!regions) return null;
+  const arrows = [];
+  for (const region of regions) {
+    const points = makeLocalPath(region);
+    if (!points) return null;
+    arrows.push({ id: `arrow-${arrows.length + 1}`, points, status: 'active' });
   }
-  straightRow(last);
   return arrows.length === profile.count ? arrows : null;
 }
 
@@ -135,7 +216,7 @@ export function generateMaze({ difficulty = 'hard', seed = Math.floor(Math.rando
   const random = createRandom(seed);
   for (let attempt = 0; attempt < 80; attempt += 1) {
     const arrows = normalizedDifficulty === 'hard'
-      ? buildDenseHardAttempt(random, profile)
+      ? buildHardAttempt(random, profile)
       : buildAttempt(random, profile, 4500);
     if (!arrows) continue;
     const validation = validateMaze(arrows, profile.boardSize);

@@ -92,7 +92,6 @@ h1 span { color: var(--arrow); }
 
 .board-frame { position: relative; width: 100%; overflow: hidden; border: 1px solid rgba(112, 122, 175, .12); border-radius: 18px; background: #1b1f2e; box-shadow: 0 12px 48px rgba(5, 7, 18, .14); }
 .maze-board { display: block; width: 100%; height: auto; padding: 24px; overflow: visible; }
-.maze-board--dense > rect:first-of-type { display: none; }
 .board-frame--zoomable { aspect-ratio: 1; overflow: auto; overscroll-behavior: contain; touch-action: pan-x pan-y; scrollbar-color: #485275 #202436; scrollbar-width: thin; }
 .maze-board--zoomable { flex: none; height: auto; max-width: none; }
 .board-zoom-controls { display: flex; align-items: center; justify-content: flex-end; gap: 8px; padding: 0 12px 10px; color: #8188a7; font: 500 9px 'DM Mono', monospace; letter-spacing: .12em; }
@@ -103,9 +102,11 @@ h1 span { color: var(--arrow); }
 .board-zoom-controls .zoom-reset { font-size: 9px; letter-spacing: .04em; }
 .board-zoom-controls button:focus-visible { outline: 2px solid #d6dcff; outline-offset: 2px; }
 .arrow-stroke { fill: none; stroke: var(--arrow); stroke-width: 8; stroke-linecap: round; stroke-linejoin: round; }
+.arrow-hit-area { fill: none; stroke: transparent; stroke-width: 12px; stroke-linecap: round; stroke-linejoin: round; vector-effect: non-scaling-stroke; pointer-events: stroke; }
 .arrow-head { fill: var(--arrow); }
 .arrow-path { cursor: pointer; outline: none !important; animation: draw-in 300ms ease both; }
 .arrow-path path { pointer-events: visiblePainted; }
+.arrow-path .arrow-hit-area { pointer-events: stroke; }
 .arrow-path:focus-visible .arrow-stroke { stroke: #dce1ff; stroke-width: 9; filter: drop-shadow(0 0 4px rgba(172, 185, 255, .65)); }
 .arrow-path--error { animation: arrow-shake 420ms ease both; }
 .arrow-path--error .arrow-stroke { stroke: var(--heart); }
@@ -147,6 +148,12 @@ h1 span { color: var(--arrow); }
 
 .toast { position: fixed; z-index: 2; bottom: 28px; left: 50%; padding: 11px 16px; transform: translate(-50%, 12px); border: 1px solid #3d4567; border-radius: 999px; color: #d7dcff; background: #252a3d; font-size: 12px; opacity: 0; pointer-events: none; transition: opacity 180ms ease, transform 180ms ease; }
 .toast--visible { transform: translate(-50%, 0); opacity: 1; }
+
+/* Keep the same board scale for every difficulty. */
+.app-shell--hard,
+.app-shell--easy,
+.app-shell--medium { width: 100%; max-width: none; }
+.app-shell--hard .maze-board { padding: 16px; }
 
 .home-shell { justify-content: space-between; }
 .home-topline { display: flex; align-items: center; gap: 11px; color: #cbd0e6; font: 600 10px 'DM Mono', monospace; letter-spacing: .18em; }
@@ -300,3 +307,91 @@ h1 span { color: var(--arrow); }
 @media (prefers-reduced-motion: reduce) {
   *, *::before, *::after { scroll-behavior: auto !important; animation-duration: .01ms !important; animation-iteration-count: 1 !important; transition-duration: .01ms !important; }
 }
+
+/* Shared monochrome finish for every screen and difficulty. */
+:root {
+  color: #111;
+  background: #fff;
+  --bg: #fff;
+  --panel: #fff;
+  --panel-highlight: #f7f7f7;
+  --muted: #555;
+  --dot: #d0d0d0;
+  --dot-soft: #d0d0d0;
+  --dot-bright: #bdbdbd;
+  --arrow: #111;
+  --accent: #111;
+}
+body { color: #111; background: #fff; }
+.app-shell,
+.app-shell--hard,
+.app-shell--easy,
+.app-shell--medium { color: #111; background: #fff; }
+.app-shell--hard,
+.app-shell--easy,
+.app-shell--medium { --bg: #fff; --panel: #fff; --panel-highlight: #f7f7f7; --muted: #555; --dot: #d0d0d0; --arrow: #111; --accent: #111; }
+.icon-button { color: #111; background: #f1f1f1; }
+.icon-button:hover { color: #111; background: #e5e5e5; }
+.icon-button:focus-visible,
+.board-zoom-controls button:focus-visible,
+.primary-action:focus-visible,
+.secondary-action:focus-visible,
+.how-to-button:focus-visible,
+.text-back:focus-visible,
+.room-code-panel button:focus-visible,
+.difficulty-picker select:focus-visible { outline-color: #555; }
+.heart--empty path { fill: #ddd; }
+.header-meta, .board-count, .footer-note, .eyebrow, .progress-labels,
+.board-zoom-controls, .home-description, .home-version, .home-footer,
+.how-to-button, .room-form-heading p, .field-label, .text-back,
+.lobby-status, .guest-difficulty, .match-next-step, .result-stats-grid span,
+.result-stats-grid small, .opponent-panel-bottom { color: #555; }
+.difficulty-dot, .live-dot, .timer-dot { background: #777; box-shadow: none; }
+.h1, h1, .board-heading h1, .home-title, .room-form-heading h2,
+.lobby-title, .match-countdown, .result-title,
+.opponent-panel-top strong, .result-stats-grid strong { color: #111; }
+h1 span, .home-title span { color: #111; }
+.progress-labels span:last-child, .board-count strong, .guest-difficulty strong { color: #111; }
+.progress-track, .opponent-progress-track { background: #e5e5e5; }
+.progress-fill, .opponent-progress-fill { background: #111; }
+.board-frame, .match-board-frame { border-color: #ddd; background: #fff; box-shadow: none; }
+.maze-board { background: #fff; }
+.arrow-stroke { stroke: #111; }
+.arrow-head { fill: #111; }
+.arrow-path:focus-visible .arrow-stroke { stroke: #555; filter: none; }
+.board-guide-lines { stroke: #aaa; opacity: .45; }
+.board-glow { display: none; }
+.board-zoom-controls button { border-color: #bbb; color: #111; background: #fff; }
+.board-zoom-controls button:hover:not(:disabled) { border-color: #555; background: #f2f2f2; }
+.board-zoom-controls strong { color: #111; }
+.board-result { background: rgba(255,255,255,.92); }
+.board-result strong { color: #111; }
+.board-result span { color: #555; }
+.board-result button { border-color: #111; color: #fff; background: #111; }
+.toast { border-color: #bbb; color: #111; background: #fff; }
+.home-topline { color: #111; }
+.brand-mark { border-color: #111; color: #111; }
+.primary-action, .secondary-action { border-color: #111; color: #111; background: #fff; }
+.primary-action { color: #fff; background: #111; }
+.primary-action:hover { background: #333; }
+.secondary-action:hover { border-color: #555; background: #f2f2f2; }
+.how-to-button span { color: #555; }
+.how-to-copy { border-color: #777; color: #555; background: #f5f5f5; }
+.text-field, .difficulty-picker select { border-color: #bbb; color: #111; background: #fff; }
+.text-field::placeholder { color: #777; }
+.text-field:focus { border-color: #111; box-shadow: 0 0 0 3px rgba(0,0,0,.08); }
+.form-message--info { color: #555; }
+.room-code-panel, .player-slot, .result-stats-grid > div, .opponent-panel { border-color: #ddd; background: #fff; }
+.room-code-panel strong, .player-name, .result-stats-grid strong, .opponent-panel-top strong { color: #111; }
+.room-code-panel button { border-color: #111; color: #111; background: #fff; }
+.player-slot--joined { border-color: #aaa; }
+.player-avatar, .player-slot:not(.player-slot--joined) .player-avatar { color: #111; background: #eee; }
+.player-role, .opponent-panel-top .eyebrow, .opponent-panel-top strong small { color: #555; }
+.connection-pill, .connection-pill--on { color: #555; }
+.connection-pill span, .connection-pill--on span { background: #777; box-shadow: none; }
+.match-countdown--go { color: #111; }
+.result-trophy, .result-trophy--winner { border-color: #bbb; color: #111; background: #f5f5f5; box-shadow: none; }
+.app-shell--hard .lives { display: grid; grid-template-columns: repeat(3, auto); justify-items: center; gap: 2px 9px; }
+.app-shell--hard .difficulty-title { grid-column: 1 / -1; color: #c43bdb; font-size: 14px; font-weight: 700; line-height: 1.1; }
+.app-shell--hard .header-meta .difficulty { color: #c43bdb; }
+.app-shell--hard .difficulty-dot { background: #c43bdb; }

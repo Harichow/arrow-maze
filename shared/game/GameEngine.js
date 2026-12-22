@@ -73,6 +73,38 @@ export function getExitRay(arrow, boardSize) {
   return [endpoint, { x: endpoint.x, y: 0 }];
 }
 
+function pointToSegmentDistance(point, start, end) {
+  if (Math.abs(start.y - end.y) < EPSILON) {
+    const x = Math.max(Math.min(start.x, end.x), Math.min(Math.max(start.x, end.x), point.x));
+    return Math.hypot(point.x - x, point.y - start.y);
+  }
+  const y = Math.max(Math.min(start.y, end.y), Math.min(Math.max(start.y, end.y), point.y));
+  return Math.hypot(point.x - start.x, point.y - y);
+}
+
+export function validateArrowheadClearance(arrows, minimumGap = 0.75) {
+  for (const arrow of arrows) {
+    const tip = arrow.points.at(-1);
+    for (let index = 0; index < arrow.points.length - 2; index += 1) {
+      if (pointToSegmentDistance(tip, arrow.points[index], arrow.points[index + 1]) < minimumGap) {
+        return { valid: false, reason: `Arrowhead ${arrow.id} is too close to its own path.`, arrowId: arrow.id };
+      }
+    }
+    for (const other of arrows) {
+      if (other.id === arrow.id) continue;
+      for (let index = 0; index < other.points.length - 1; index += 1) {
+        if (pointToSegmentDistance(tip, other.points[index], other.points[index + 1]) < minimumGap) {
+          return { valid: false, reason: `Arrowhead ${arrow.id} is too close to arrow ${other.id}.`, arrowId: arrow.id };
+        }
+      }
+      if (Math.hypot(tip.x - other.points.at(-1).x, tip.y - other.points.at(-1).y) < minimumGap) {
+        return { valid: false, reason: `Arrowheads ${arrow.id} and ${other.id} overlap.`, arrowId: arrow.id };
+      }
+    }
+  }
+  return { valid: true };
+}
+
 export function findBlockingArrow(arrow, arrows, boardSize) {
   const [rayStart, rayEnd] = getExitRay(arrow, boardSize);
   for (const other of arrows) {
@@ -109,14 +141,27 @@ export function validateMaze(arrows, boardSize) {
       const second = arrows[secondArrow];
       for (let firstSegment = 0; firstSegment < first.points.length - 1; firstSegment += 1) {
         for (let secondSegment = 0; secondSegment < second.points.length - 1; secondSegment += 1) {
-          if (segmentsIntersect(
-            first.points[firstSegment], first.points[firstSegment + 1],
-            second.points[secondSegment], second.points[secondSegment + 1],
-          )) return { valid: false, reason: `Arrows ${first.id} and ${second.id} intersect.` };
+          const firstStart = first.points[firstSegment];
+          const firstEnd = first.points[firstSegment + 1];
+          const secondStart = second.points[secondSegment];
+          const secondEnd = second.points[secondSegment + 1];
+          if (segmentsIntersect(firstStart, firstEnd, secondStart, secondEnd)) {
+            return { valid: false, reason: `Arrows ${first.id} and ${second.id} intersect.` };
+          }
+          const gap = Math.min(
+            pointToSegmentDistance(firstStart, secondStart, secondEnd),
+            pointToSegmentDistance(firstEnd, secondStart, secondEnd),
+            pointToSegmentDistance(secondStart, firstStart, firstEnd),
+            pointToSegmentDistance(secondEnd, firstStart, firstEnd),
+          );
+          if (gap < 0.75) return { valid: false, reason: `Arrows ${first.id} and ${second.id} are too close.` };
         }
       }
     }
   }
+
+  const headClearance = validateArrowheadClearance(arrows);
+  if (!headClearance.valid) return headClearance;
 
   const remaining = arrows.map((arrow) => ({ ...arrow, status: 'active' }));
   const solution = [];

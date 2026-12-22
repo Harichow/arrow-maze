@@ -8,6 +8,7 @@ import {
   getGameStats,
   restoreArrowAfterError,
   segmentsIntersect,
+  validateArrowheadClearance,
   validateMaze,
 } from './GameEngine.js';
 import { DIFFICULTIES, generateMaze } from './MazeGenerator.js';
@@ -39,6 +40,16 @@ test('rejects intersecting paths and invalid maze geometry', () => {
   ];
   assert.equal(validateMaze(crossing, 5).valid, false);
   assert.equal(validateMaze([makeArrow('bad', [{ x: 0, y: 0 }, { x: 2, y: 2 }])], 5).valid, false);
+});
+
+test('rejects arrowheads that touch another path or their own earlier segments', () => {
+  const arrows = [
+    makeArrow('head', [{ x: 1, y: 1 }, { x: 2, y: 1 }, { x: 2, y: 2 }]),
+    makeArrow('nearby', [{ x: 2, y: 2.5 }, { x: 4, y: 2.5 }]),
+  ];
+  assert.equal(validateArrowheadClearance(arrows).valid, false);
+  const selfNear = [makeArrow('u-turn', [{ x: 1, y: 1 }, { x: 1, y: 2 }, { x: 2, y: 2 }, { x: 2, y: 1.5 }, { x: 2.5, y: 1.5 }])];
+  assert.equal(validateArrowheadClearance(selfNear).valid, false);
 });
 
 test('blocked move removes one heart, keeps the arrow, then restores its color state', () => {
@@ -95,15 +106,36 @@ test('seeded maze generation is repeatable, non-intersecting, and solvable at ev
   }
 });
 
-test('hard puzzles use longer paths, stay solvable at larger sizes, and vary dot appearance from the seed', () => {
+test('hard puzzles use dense irregular paths in all four directions and vary dot appearance from the seed', () => {
   const styles = new Set();
   for (const seed of [1, 2, 3, 42, 70921, 918277]) {
     const maze = generateMaze({ difficulty: 'hard', seed });
     assert.equal(maze.arrows.length, DIFFICULTIES.hard.count);
     assert.equal(maze.boardSize, 43);
-    assert.ok(maze.arrows.every((arrow) => arrow.points.length - 1 >= 18));
+    assert.ok(maze.arrows.every((arrow) => arrow.points.length >= 9));
+    assert.ok(maze.arrows.every((arrow) => {
+      const path = arrow.points;
+      let turns = 0;
+      for (let index = 2; index < path.length; index += 1) {
+        if ((path[index - 1].x - path[index - 2].x) !== (path[index].x - path[index - 1].x) ||
+            (path[index - 1].y - path[index - 2].y) !== (path[index].y - path[index - 1].y)) turns += 1;
+      }
+      return turns >= 2;
+    }));
+    const directions = new Set(maze.arrows.map((arrow) => {
+      const direction = arrow.points.at(-1);
+      const previous = arrow.points.at(-2);
+      return `${Math.sign(direction.x - previous.x)},${Math.sign(direction.y - previous.y)}`;
+    }));
+    assert.equal(directions.size, 4);
     assert.equal(validateMaze(maze.arrows, maze.boardSize).valid, true);
-    assert.equal(new Set(maze.arrows.flatMap((arrow) => arrow.points.map(({ x, y }) => `${x},${y}`))).size, 43 * 43);
+    const occupiedCells = new Set(maze.arrows.flatMap((arrow) => arrow.points.map(({ x, y }) => `${x},${y}`))).size;
+    const playableCells = (maze.boardSize - 2) ** 2;
+    assert.ok(occupiedCells / playableCells >= 0.85, `expected dense board, got ${occupiedCells}/${playableCells}`);
+    assert.ok(occupiedCells / playableCells <= 0.95, `expected safe gaps, got ${occupiedCells}/${playableCells}`);
+    assert.ok(maze.arrows.reduce((sum, arrow) => sum + arrow.points.length, 0) / maze.arrows.length >= 18);
+    const routeLengths = maze.arrows.map((arrow) => arrow.points.length);
+    assert.ok(Math.max(...routeLengths) - Math.min(...routeLengths) >= 10, 'expected a mix of medium and long routes');
     styles.add(maze.dotStyle);
   }
   assert.equal(styles.size, 3);

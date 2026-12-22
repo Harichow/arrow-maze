@@ -50,6 +50,17 @@ function ArrowPath({ arrow, boardSize, disabled, onSelect }) {
   const exitY = direction.dy * headTravel;
   const className = `arrow-path arrow-path--${arrow.status}`;
   const activate = () => { if (!disabled && arrow.status === 'active') onSelect(arrow.id); };
+  const pointerDown = (event) => {
+    if (disabled || arrow.status !== 'active' || event.button > 0) return;
+    event.currentTarget.dataset.pointerDown = String(event.pointerId);
+    event.currentTarget.setPointerCapture?.(event.pointerId);
+  };
+  const pointerUp = (event) => {
+    if (event.currentTarget.dataset.pointerDown !== String(event.pointerId)) return;
+    delete event.currentTarget.dataset.pointerDown;
+    activate();
+  };
+  const pointerCancel = (event) => { delete event.currentTarget.dataset.pointerDown; };
 
   return (
     <g
@@ -63,7 +74,9 @@ function ArrowPath({ arrow, boardSize, disabled, onSelect }) {
         '--exit-y': `${exitY}px`,
         '--body-length': pathLength,
       }}
-      onClick={activate}
+      onPointerDown={pointerDown}
+      onPointerUp={pointerUp}
+      onPointerCancel={pointerCancel}
       onKeyDown={(event) => {
         if (event.key === 'Enter' || event.key === ' ') {
           event.preventDefault();
@@ -71,6 +84,7 @@ function ArrowPath({ arrow, boardSize, disabled, onSelect }) {
         }
       }}
     >
+      <path className="arrow-hit-area" d={line} aria-hidden="true" />
       <path className="arrow-stroke" d={line} />
       <path className="arrow-head" d={`M ${tip[0]} ${tip[1]} L ${wing1[0]} ${wing1[1]} L ${wing2[0]} ${wing2[1]} Z`} />
     </g>
@@ -211,13 +225,14 @@ function GameScreen({ onBack, match = null, matchStats = null, sendMove = null, 
   const difficultyLabel = maze.difficulty.toUpperCase();
 
   return (
-    <main className="app-shell">
+    <main className={`app-shell app-shell--${maze.difficulty}`}>
       <header className="game-header">
         <div className="header-actions">
           <IconButton label="Back to menu" onClick={onBack} className="header-action"><BackIcon /></IconButton>
           {!multiplayer && <IconButton label="Restart puzzle" onClick={restart} className="header-action"><RestartIcon /></IconButton>}
         </div>
         <div className="lives" aria-label={`${stats.lives} ${stats.lives === 1 ? 'life' : 'lives'} remaining`}>
+          {maze.difficulty === 'hard' && <span className="difficulty-title">Super Hard</span>}
           {[0, 1, 2].map((index) => <Heart key={index} filled={index < stats.lives} index={index} />)}
         </div>
         <div className="header-meta">
