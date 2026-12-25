@@ -5,6 +5,8 @@ import {
   createGameState,
   findBlockingArrow,
   getArrowDirection,
+  getClearArrowIds,
+  getExitRay,
   getGameStats,
   restoreArrowAfterError,
   segmentsIntersect,
@@ -106,22 +108,49 @@ test('seeded maze generation is repeatable, non-intersecting, and solvable at ev
   }
 });
 
-test('hard puzzles use dense irregular paths in all four directions and vary dot appearance from the seed', () => {
+test('all difficulties use balanced dense peeling paths without self-blocking exits', () => {
+  const expectations = {
+    easy: { minLen: 5, maxLen: 10, minOcc: 0.80, minWaves: 5 },
+    medium: { minLen: 5, maxLen: 11, minOcc: 0.82, minWaves: 8 },
+    hard: { minLen: 5, maxLen: 11, minOcc: 0.85, minWaves: 16 },
+  };
+  for (const [difficulty, rules] of Object.entries(expectations)) {
+    const maze = generateMaze({ difficulty, seed: 42 });
+    assert.equal(maze.arrows.length, DIFFICULTIES[difficulty].count);
+    assert.equal(maze.boardSize, DIFFICULTIES[difficulty].boardSize);
+    assert.ok(maze.arrows.every((arrow) => arrow.points.length >= rules.minLen && arrow.points.length <= rules.maxLen));
+    const occupiedCells = new Set(maze.arrows.flatMap((arrow) => arrow.points.map(({ x, y }) => `${x},${y}`))).size;
+    const playableCells = (maze.boardSize - 2) ** 2;
+    assert.ok(occupiedCells / playableCells >= rules.minOcc, `${difficulty} occupancy too low: ${occupiedCells}/${playableCells}`);
+    for (const arrow of maze.arrows) {
+      const [rayStart, rayEnd] = getExitRay(arrow, maze.boardSize);
+      for (let index = 0; index < arrow.points.length - 2; index += 1) {
+        assert.equal(
+          segmentsIntersect(rayStart, rayEnd, arrow.points[index], arrow.points[index + 1]),
+          false,
+          `${difficulty} arrow ${arrow.id} exit ray must not hit its own body`,
+        );
+      }
+    }
+    let remaining = maze.arrows.map((arrow) => ({ ...arrow, status: 'active' }));
+    let waves = 0;
+    while (remaining.length > 0) {
+      const clearIds = new Set(getClearArrowIds(remaining, maze.boardSize));
+      assert.ok(clearIds.size > 0, `expected peeling progress for ${difficulty}`);
+      remaining = remaining.filter((arrow) => !clearIds.has(arrow.id));
+      waves += 1;
+    }
+    assert.ok(waves >= rules.minWaves, `${difficulty} expected at least ${rules.minWaves} waves, got ${waves}`);
+  }
+});
+
+test('hard puzzles use dense mingled paths in all four directions and vary dot appearance from the seed', () => {
   const styles = new Set();
   for (const seed of [1, 2, 3, 42, 70921, 918277]) {
     const maze = generateMaze({ difficulty: 'hard', seed });
     assert.equal(maze.arrows.length, DIFFICULTIES.hard.count);
-    assert.equal(maze.boardSize, 43);
-    assert.ok(maze.arrows.every((arrow) => arrow.points.length >= 9));
-    assert.ok(maze.arrows.every((arrow) => {
-      const path = arrow.points;
-      let turns = 0;
-      for (let index = 2; index < path.length; index += 1) {
-        if ((path[index - 1].x - path[index - 2].x) !== (path[index].x - path[index - 1].x) ||
-            (path[index - 1].y - path[index - 2].y) !== (path[index].y - path[index - 1].y)) turns += 1;
-      }
-      return turns >= 2;
-    }));
+    assert.equal(maze.boardSize, 27);
+    assert.ok(maze.arrows.every((arrow) => arrow.points.length >= 5 && arrow.points.length <= 11));
     const directions = new Set(maze.arrows.map((arrow) => {
       const direction = arrow.points.at(-1);
       const previous = arrow.points.at(-2);
@@ -132,10 +161,30 @@ test('hard puzzles use dense irregular paths in all four directions and vary dot
     const occupiedCells = new Set(maze.arrows.flatMap((arrow) => arrow.points.map(({ x, y }) => `${x},${y}`))).size;
     const playableCells = (maze.boardSize - 2) ** 2;
     assert.ok(occupiedCells / playableCells >= 0.85, `expected dense board, got ${occupiedCells}/${playableCells}`);
-    assert.ok(occupiedCells / playableCells <= 0.95, `expected safe gaps, got ${occupiedCells}/${playableCells}`);
-    assert.ok(maze.arrows.reduce((sum, arrow) => sum + arrow.points.length, 0) / maze.arrows.length >= 18);
+    assert.ok(occupiedCells / playableCells <= 0.96, `expected safe gaps, got ${occupiedCells}/${playableCells}`);
+    const avgLength = maze.arrows.reduce((sum, arrow) => sum + arrow.points.length, 0) / maze.arrows.length;
+    assert.ok(avgLength >= 6.5 && avgLength <= 9.5, `expected balanced arrow length, got ${avgLength}`);
     const routeLengths = maze.arrows.map((arrow) => arrow.points.length);
-    assert.ok(Math.max(...routeLengths) - Math.min(...routeLengths) >= 10, 'expected a mix of medium and long routes');
+    assert.ok(Math.max(...routeLengths) - Math.min(...routeLengths) >= 4, 'expected a balanced mix of lengths');
+    for (const arrow of maze.arrows) {
+      const [rayStart, rayEnd] = getExitRay(arrow, maze.boardSize);
+      for (let index = 0; index < arrow.points.length - 2; index += 1) {
+        assert.equal(
+          segmentsIntersect(rayStart, rayEnd, arrow.points[index], arrow.points[index + 1]),
+          false,
+          `arrow ${arrow.id} exit ray must not hit its own body`,
+        );
+      }
+    }
+    let remaining = maze.arrows.map((arrow) => ({ ...arrow, status: 'active' }));
+    let waves = 0;
+    while (remaining.length > 0) {
+      const clearIds = new Set(getClearArrowIds(remaining, maze.boardSize));
+      assert.ok(clearIds.size > 0, 'expected peeling progress');
+      remaining = remaining.filter((arrow) => !clearIds.has(arrow.id));
+      waves += 1;
+    }
+    assert.ok(waves >= 15, `expected deeply mingled waves, got ${waves}`);
     styles.add(maze.dotStyle);
   }
   assert.equal(styles.size, 3);

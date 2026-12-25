@@ -20,10 +20,16 @@ function randomSeed() {
   return seed[0];
 }
 
-function makeRound(seed) {
-  const maze = generateMaze({ difficulty: 'hard', seed });
+function makeRound(difficulty, seed) {
+  const maze = generateMaze({ difficulty, seed });
   return { maze, game: createGameState(maze.arrows, maze.boardSize) };
 }
+
+const SOLO_DIFFICULTIES = [
+  { id: 'easy', label: 'Easy' },
+  { id: 'medium', label: 'Medium' },
+  { id: 'hard', label: 'Super Hard' },
+];
 
 // Arrow points use GRID_INSET + n * GRID_STEP. The dot pattern uses the
 // matching remainder, so every path endpoint and turn lands on a dot center.
@@ -141,9 +147,10 @@ function formatTime(seconds) {
 
 function GameScreen({ onBack, match = null, matchStats = null, sendMove = null, ownUsername = '', opponentName = 'Opponent' }) {
   const multiplayer = Boolean(match && sendMove);
+  const [soloDifficulty, setSoloDifficulty] = useState('hard');
   const [round, setRound] = useState(() => match
     ? { maze: match.maze, game: createGameState(match.maze.arrows, match.maze.boardSize) }
-    : makeRound(randomSeed()));
+    : makeRound('hard', randomSeed()));
   const [elapsed, setElapsed] = useState(0);
   const [notice, setNotice] = useState('');
   const [guideVisible, setGuideVisible] = useState(false);
@@ -205,11 +212,13 @@ function GameScreen({ onBack, match = null, matchStats = null, sendMove = null, 
     }
   };
 
-  const restart = () => {
-    setRound(makeRound(randomSeed()));
+  const restart = (nextDifficulty = soloDifficulty) => {
+    setSoloDifficulty(nextDifficulty);
+    setRound(makeRound(nextDifficulty, randomSeed()));
     setElapsed(0);
     setGuideVisible(false);
-    showNotice('New maze generated');
+    setZoom(1);
+    showNotice(`New ${nextDifficulty === 'hard' ? 'Super Hard' : nextDifficulty} maze`);
   };
 
   const toggleGuide = () => {
@@ -229,7 +238,7 @@ function GameScreen({ onBack, match = null, matchStats = null, sendMove = null, 
       <header className="game-header">
         <div className="header-actions">
           <IconButton label="Back to menu" onClick={onBack} className="header-action"><BackIcon /></IconButton>
-          {!multiplayer && <IconButton label="Restart puzzle" onClick={restart} className="header-action"><RestartIcon /></IconButton>}
+          {!multiplayer && <IconButton label="Restart puzzle" onClick={() => restart()} className="header-action"><RestartIcon /></IconButton>}
         </div>
         <div className="lives" aria-label={`${stats.lives} ${stats.lives === 1 ? 'life' : 'lives'} remaining`}>
           {maze.difficulty === 'hard' && <span className="difficulty-title">Super Hard</span>}
@@ -247,6 +256,22 @@ function GameScreen({ onBack, match = null, matchStats = null, sendMove = null, 
           <div className="progress-fill" style={{ width: `${stats.percentage}%` }} />
         </div>
       </section>
+
+      {!multiplayer && (
+        <div className="solo-difficulty-bar" role="group" aria-label="Solo difficulty">
+          {SOLO_DIFFICULTIES.map((level) => (
+            <button
+              key={level.id}
+              type="button"
+              className={`solo-difficulty-btn ${soloDifficulty === level.id ? 'solo-difficulty-btn--active' : ''}`}
+              aria-pressed={soloDifficulty === level.id}
+              onClick={() => { if (soloDifficulty !== level.id) restart(level.id); }}
+            >
+              {level.label}
+            </button>
+          ))}
+        </div>
+      )}
 
       {multiplayer && <OpponentStats stats={matchStats?.opponent} username={opponentName} total={stats.total} ownUsername={ownUsername} />}
 
@@ -305,7 +330,7 @@ function GameScreen({ onBack, match = null, matchStats = null, sendMove = null, 
             <div className="board-result" role="status">
               <strong>{game.phase === 'won' ? (multiplayer ? 'Puzzle cleared' : 'Maze cleared') : 'Out of hearts'}</strong>
               <span>{game.phase === 'won' ? `All ${stats.total} arrows cleared in ${formatTime(elapsedDisplay)}` : `${stats.cleared} of ${stats.total} arrows cleared`}</span>
-              {!multiplayer && <button type="button" onClick={restart}>Play another maze</button>}
+              {!multiplayer && <button type="button" onClick={() => restart()}>Play another maze</button>}
             </div>
           )}
         </div>
